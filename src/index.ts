@@ -1,4 +1,4 @@
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool as baseDefineTool, type InferArgs, type ParameterSchemaSpec, type ToolDefinition, type ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { ApiLabError, DEFAULT_API_LAB_CONFIG, type ApiLabConfig, type ApprovalGate } from './contracts.js'
 import { ApiLabEngine } from './core.js'
@@ -8,6 +8,18 @@ export * from './contracts.js'
 export * from './core.js'
 export * from './guards.js'
 
+type TextBlock = { type: 'text'; text: string }
+
+function defineTool<S extends ParameterSchemaSpec, R>(options: {
+  name: string
+  description: string
+  parameters: S
+  output: { schema: ValueSchemaSpec; render: (args: InferArgs<S>, value: any) => TextBlock[] }
+  execute: (args: InferArgs<S>, exec?: any) => Promise<R>
+}): ToolDefinition {
+  return baseDefineTool(options as never)
+}
+
 export const name = 'dsh-api-lab'
 export const inject = {
   required: ['tools'] as const,
@@ -15,8 +27,6 @@ export const inject = {
 }
 
 export interface ApiLabContext extends Context {
-  effect?: (fn: () => (() => void) | void) => void
-  on?: (event: string, listener: (payload: { toolName?: string; args?: Record<string, unknown> }) => void) => void
   approval?: ApprovalGate
 }
 
@@ -26,7 +36,7 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
   const registerSpec = defineTool({
     name: 'api_register_spec',
     description: 'Index an OpenAPI 3.1 JSON spec locally without inflating DSH tool count.',
-    parameters: { specId: { type: 'string', required: true }, spec: { type: 'object', required: true } },
+    parameters: { specId: { type: 'string', required: true }, spec: { type: 'object', required: true, additionalProperties: true } },
     output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { indexedEndpoints: number }) => text(`Indexed ${v.indexedEndpoints} endpoint(s).`) },
     async execute(args) { return engine.registerSpec(args.specId, args.spec as never) },
   })
@@ -74,16 +84,17 @@ export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig>
   const engine = new ApiLabEngine(config)
   if (!config.enabled) return engine
 
-  ctx.on?.('tools/pre-execute', (payload) => {
-    if (payload.toolName === 'api_request' && config.readOnly) {
-      if (isMutatingApiCall(String(payload.args?.method ?? 'GET'), String(payload.args?.body ?? ''))) {
+  ctx.on?.('tools/pre-execute', async (exec, next) => {
+    if (exec.name === 'api_request' && config.readOnly) {
+      if (isMutatingApiCall(String((exec.arguments as Record<string, unknown> | undefined)?.method ?? 'GET'), String((exec.arguments as Record<string, unknown> | undefined)?.body ?? ''))) {
         throw new ApiLabError('E_API_PREEXEC_BLOCKED', 'tools/pre-execute blocked mutating API call in readOnly mode')
       }
     }
+    return next()
   })
 
   const registerAll = () => { for (const tool of createTools(engine, ctx.approval)) ctx.tools.register(tool) }
-  if (typeof ctx.effect === 'function') ctx.effect(() => { registerAll() })
+  if (typeof ctx.effect === 'function') ctx.effect(() => { registerAll(); return () => {} })
   else registerAll()
   return engine
 }

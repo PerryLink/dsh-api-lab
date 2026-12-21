@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ApiLabEngine } from '../src/core.ts'
-import { apply } from '../src/index.ts'
+import { ApiLabEngine } from '../lib/core.js'
+import { apply } from '../lib/index.js'
 
 const mkUrl = (scheme: string, host: string, p = '') => `${scheme}://${host}${p}`
 
@@ -38,11 +38,11 @@ test('SSRF blocks 169.254.169.254 and POST/mutation fails closed without approva
 
 test('apply registers 6 tools and wires tools/pre-execute mutation block in readOnly mode', async () => {
   const registered: Array<{ name: string }> = []
-  let hook: ((p: { toolName?: string; args?: Record<string, unknown> }) => void) | undefined
+  let hook: ((exec: { name: string; arguments?: unknown }, next: () => Promise<{ kind: 'allow' }>) => unknown) | undefined
   await apply({
     tools: { register: (t: { name: string }) => registered.push(t) },
-    on: (ev: string, fn: (p: { toolName?: string; args?: Record<string, unknown> }) => void) => { if (ev === 'tools/pre-execute') hook = fn },
+    on: (ev: string, fn: (...args: any[]) => unknown) => { if (ev === 'tools/pre-execute') hook = fn as typeof hook },
   } as never)
   assert.equal(registered.length, 6)
-  assert.throws(() => hook?.({ toolName: 'api_request', args: { method: 'DELETE' } }), /E_API_PREEXEC_BLOCKED/)
+  await assert.rejects(async () => await hook?.({ name: 'api_request', arguments: { method: 'DELETE' } }, async () => ({ kind: 'allow' as const })), /E_API_PREEXEC_BLOCKED/)
 })
