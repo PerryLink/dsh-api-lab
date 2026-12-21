@@ -1,0 +1,48 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { ApiLabEngine } from '../src/core.ts'
+import { apply } from '../src/index.ts'
+
+const mkUrl = (scheme: string, host: string, p = '') => `${scheme}://${host}${p}`
+
+test('lazy OpenAPI index searches endpoints without tool bloat and redacts Authorization in cURL', () => {
+  const engine = new ApiLabEngine()
+  const reg = engine.registerSpec('v1', {
+    paths: {
+      '/orders': { get: { operationId: 'listOrders', summary: 'List orders' }, post: { operationId: 'createOrder', summary: 'Create order' } },
+    },
+  })
+  assert.equal(reg.indexedEndpoints, 2)
+  assert.equal(engine.searchEndpoints('orders').length, 2)
+
+  const curl = engine.exportCurl({
+    method: 'GET',
+    url: mkUrl('https', 'api.corp.local', '/orders'),
+    headers: { Authorization: 'Bearer sk-live-secret', Accept: 'application/json' },
+  })
+  assert.ok(!curl.includes('sk-live-secret'))
+  assert.ok(curl.includes('[REDACTED:secretRef]'))
+})
+
+test('SSRF blocks 169.254.169.254 and POST/mutation fails closed without approval', async () => {
+  const engine = new ApiLabEngine({ readOnly: false })
+  await assert.rejects(
+    () => engine.prepareRequest({ method: 'GET', url: mkUrl('http', '169.254.169.254', '/latest') }),
+    /E_API_SSRF_BLOCKED/,
+  )
+  await assert.rejects(
+    () => engine.prepareRequest({ method: 'POST', url: mkUrl('https', 'api.corp.local', '/orders') }),
+    /E_API_APPROVAL_REQUIRED/,
+  )
+})
+
+test('apply registers 6 tools and wires tools/pre-execute mutation block in readOnly mode', async () => {
+  const registered: Array<{ name: string }> = []
+  let hook: ((p: { toolName?: string; args?: Record<string, unknown> }) => void) | undefined
+  await apply({
+    tools: { register: (t: { name: string }) => registered.push(t) },
+    on: (ev: string, fn: (p: { toolName?: string; args?: Record<string, unknown> }) => void) => { if (ev === 'tools/pre-execute') hook = fn },
+  } as never)
+  assert.equal(registered.length, 6)
+  assert.throws(() => hook?.({ toolName: 'api_request', args: { method: 'DELETE' } }), /E_API_PREEXEC_BLOCKED/)
+})

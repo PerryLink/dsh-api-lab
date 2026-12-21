@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="PerryLink API Lab">
+  <rect width="128" height="128" rx="28" fill="#0b1020"/>
+  <rect x="10" y="10" width="108" height="108" rx="22" fill="#141b30" stroke="#a855f7" stroke-width="3"/>
+  <path d="M44 42L26 64l18 22M84 42l18 22-18 22M70 36L58 92" fill="none" stroke="#d8b4fe" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

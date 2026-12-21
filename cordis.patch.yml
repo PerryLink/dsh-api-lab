@@ -1,0 +1,8 @@
+- insert:
+    - id: perrylink-api-lab
+      name: 'dsh-api-lab'
+      config:
+        enabled: true
+        readOnly: true
+        allowedDomains: []
+        maxSummaryBytes: 8192

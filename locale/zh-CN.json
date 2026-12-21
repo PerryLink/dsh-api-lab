@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "OpenAPI / GraphQL 懒索引实验室",
+    "description": "按需检索 OpenAPI 3.1 与 GraphQL 端点 Schema，杜绝工具膨胀，写操作强制审批与脱敏 cURL 导出。"
+  }
+}
