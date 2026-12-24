@@ -21,10 +21,7 @@ function defineTool<S extends ParameterSchemaSpec, R>(options: {
 }
 
 export const name = 'dsh-api-lab'
-export const inject = {
-  required: ['tools'] as const,
-  optional: ['perrylinkSecret', 'approval'] as const,
-}
+export const inject = ['tools'] as const
 
 export interface ApiLabContext extends Context {
   approval?: ApprovalGate
@@ -79,10 +76,10 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
   return [registerSpec, searchEndpoints, getEndpointSchema, apiRequest, diffSpecs, exportCurl]
 }
 
-export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig> = {}): Promise<ApiLabEngine> {
+export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig> = {}): Promise<void> {
   const config: ApiLabConfig = { ...DEFAULT_API_LAB_CONFIG, ...rawConfig }
   const engine = new ApiLabEngine(config)
-  if (!config.enabled) return engine
+  if (!config.enabled) return
 
   ctx.on?.('tools/pre-execute', async (exec, next) => {
     if (exec.name === 'api_request' && config.readOnly) {
@@ -93,8 +90,7 @@ export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig>
     return next()
   })
 
-  const registerAll = () => { for (const tool of createTools(engine, ctx.approval)) ctx.tools.register(tool) }
+  const registerAll = () => { for (const tool of createTools(engine, ctx.get('approval'))) ctx.tools.register(tool) }
   if (typeof ctx.effect === 'function') ctx.effect(() => { registerAll(); return () => {} })
   else registerAll()
-  return engine
 }
