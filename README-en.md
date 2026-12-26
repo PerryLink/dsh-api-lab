@@ -10,7 +10,7 @@ DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0` · Node `>=24.9.0 <25` · OpenAPI 3.
 
 ## Overview
 
-`dsh-api-lab` (Cordis Row ID: `perrylink-api-lab`) is an OpenAPI 3.1 and GraphQL API debugging workbench for DeepSeek Harness. It indexes large API specifications locally on demand—avoiding tool-list context bloat—while combining host-side `dsh-keyseam` header injection, SSRF blocking, and Fail-Closed `ctx.approval` for mutating calls.
+`dsh-api-lab` is an OpenAPI 3.1 and GraphQL API debugging workbench for DeepSeek Harness. It indexes large API specifications locally on demand—avoiding tool-list context bloat—while combining host-side `dsh-keyseam` header injection, SSRF blocking, and Fail-Closed `ctx.approval` for mutating calls.
 
 ## Quick Start
 
@@ -33,13 +33,13 @@ dsh plugin --profile <profile> add dsh-api-lab
         maxSummaryBytes: 8192
 ```
 
-3. Register a spec with `api_register_spec`, discover endpoints via `api_search_endpoints` and `api_get_endpoint_schema`, send guarded requests via `api_request`, or export scrubbed `curl` commands via `api_export_curl`.
+3. If your target endpoints require auth headers, install and configure `dsh-keyseam` first (public specs work locally with zero credentials). Try a read-only first prompt in chat (for example: *"Import `./openapi.yaml` with `api_register_spec`, search `/users` endpoints, and export a redacted `curl` command"*).
 
 ## Core Capabilities
 
-- **Zero tool-bloat lazy indexing (G8)**: Indexes OpenAPI 3.1 and GraphQL specs locally and exposes only 6 fixed tools instead of registering hundreds of endpoint tools.
-- **Credential isolation & automatic redaction (G6)**: Injects authentication headers through `dsh-keyseam` (`perrylinkSecret`) and automatically masks `Authorization`, `X-API-Key`, and `Cookie` in `api_export_curl`.
-- **SSRF blocking & 3-layer write protection (G5)**: Blocks SSRF targets; defaults to `readOnly: true` to reject `POST`/`PUT`/`PATCH`/`DELETE` and GraphQL `mutation`, and requires Fail-Closed `ctx.approval` even when write mode is enabled.
+- **Zero tool-bloat lazy indexing**: Indexes OpenAPI 3.1 and GraphQL specs locally and exposes only 6 fixed tools instead of registering hundreds of endpoint tools.
+- **Credential isolation & automatic redaction**: Injects authentication headers through `dsh-keyseam` (`perrylinkSecret`) and automatically masks `Authorization`, `X-API-Key`, and `Cookie` in `api_export_curl`.
+- **SSRF blocking & 3-layer write protection**: Blocks SSRF targets; defaults to `readOnly: true` to reject `POST`/`PUT`/`PATCH`/`DELETE` and GraphQL `mutation`, and requires Fail-Closed `ctx.approval` even when write mode is enabled.
 - **Spec diffing**: Compares two API specification versions via `api_diff_specs` to spot breaking changes before rollout.
 
 ## How It Works

@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ApiLabError, DEFAULT_API_LAB_CONFIG, type ApiLabConfig, type ApprovalGate } from './contracts.js'
 import { ApiLabEngine } from './core.js'
 import { clampSummary, isMutatingApiCall } from './guards.js'
+import { formatSetupHintText, toStructuredSetupHint, type SetupHintPayload } from './internal/setup-hint.js'
 
 export * from './contracts.js'
 export * from './core.js'
@@ -41,8 +42,25 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
     name: 'api_search_endpoints',
     description: 'Search indexed OpenAPI/GraphQL endpoints by keyword.',
     parameters: { query: { type: 'string', required: true }, specId: { type: 'string' } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { endpoints: unknown[] }) => text(`Matched ${v.endpoints.length} endpoint(s).`) },
-    async execute(args) { return { endpoints: engine.searchEndpoints(args.query, args.specId) } },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_a, v: { endpoints: unknown[]; setupHint?: SetupHintPayload }) =>
+        text(v.endpoints.length > 0 ? `Matched ${v.endpoints.length} endpoint(s).` : (v.setupHint ? formatSetupHintText(v.setupHint) : 'Matched 0 endpoint(s).')),
+    },
+    async execute(args) {
+      const endpoints = engine.searchEndpoints(args.query, args.specId)
+      if (endpoints.length === 0) {
+        return {
+          endpoints,
+          setupHint: toStructuredSetupHint({
+            code: 'E_API_NO_ENDPOINTS',
+            summary: '未匹配到任何已索引的 OpenAPI/GraphQL 接口。',
+            nextAction: '先调用 api_register_spec 注册本地 OpenAPI 3.1 JSON 规范，或放宽查询关键词。',
+          }),
+        }
+      }
+      return { endpoints }
+    },
   })
   const getEndpointSchema = defineTool({
     name: 'api_get_endpoint_schema',
@@ -84,7 +102,15 @@ export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig>
   ctx.on?.('tools/pre-execute', async (exec, next) => {
     if (exec.name === 'api_request' && config.readOnly) {
       if (isMutatingApiCall(String((exec.arguments as Record<string, unknown> | undefined)?.method ?? 'GET'), String((exec.arguments as Record<string, unknown> | undefined)?.body ?? ''))) {
-        throw new ApiLabError('E_API_PREEXEC_BLOCKED', 'tools/pre-execute blocked mutating API call in readOnly mode')
+        throw new ApiLabError(
+          'E_API_PREEXEC_BLOCKED',
+          formatSetupHintText({
+            code: 'E_API_PREEXEC_BLOCKED',
+            summary: 'tools/pre-execute blocked mutating API call in readOnly mode.',
+            nextAction: '在 dsh-api-lab 配置中设置 readOnly: false 并重启 profile，再经由审批网关发送写入请求。',
+            yamlSnippet: 'config:\n  readOnly: false',
+          }),
+        )
       }
     }
     return next()

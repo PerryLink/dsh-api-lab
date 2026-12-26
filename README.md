@@ -10,7 +10,7 @@ DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0` · Node `>=24.9.0 <25` · OpenAPI 3.
 
 ## 简介
 
-`dsh-api-lab`（Cordis Row ID：`perrylink-api-lab`）是面向 OpenAPI 3.1 与 GraphQL 接口调试的 DeepSeek Harness 插件。插件通过本地懒索引按需检索端点与 Schema，避免把数百个 API 端点直接注册为 Agent 工具导致上下文膨胀，并结合 `dsh-keyseam` 密钥隔离注入、SSRF 防护与 Fail-Closed `ctx.approval` 审批机制保障调用安全。
+`dsh-api-lab`是面向 OpenAPI 3.1 与 GraphQL 接口调试的 DeepSeek Harness 插件。插件通过本地懒索引按需检索端点与 Schema，避免把数百个 API 端点直接注册为 Agent 工具导致上下文膨胀，并结合 `dsh-keyseam` 密钥隔离注入、SSRF 防护与 Fail-Closed `ctx.approval` 审批机制保障调用安全。
 
 ## 快速上手
 
@@ -33,13 +33,13 @@ dsh plugin --profile <profile> add dsh-api-lab
         maxSummaryBytes: 8192
 ```
 
-3. 使用 `api_register_spec` 注册 OpenAPI/GraphQL 规范，通过 `api_search_endpoints` 与 `api_get_endpoint_schema` 定位目标接口，再用 `api_request` 调试或通过 `api_export_curl` 导出脱敏 `curl` 命令。
+3. 如需调用带鉴权请求头的接口，请先安装并配置 `dsh-keyseam`（无鉴权的公开 OpenAPI/GraphQL 规范可直接本地调试）。在会话中发一条只读验活指令（例如：“用 `api_register_spec` 导入 `./openapi.yaml`，再检索所有 `/users` 相关端点并导出脱敏 curl”）。
 
 ## 核心能力
 
-- **零上下文膨胀的本地懒索引（G8）**：将大型 OpenAPI 3.1 / GraphQL 规范索引在本地，仅暴露 6 个固定工具并按需读取单端点 Schema。
-- **凭据隔离注入与自动脱敏（G6）**：鉴权请求头统一经由 `dsh-keyseam`（`perrylinkSecret`）在宿主侧注入；`api_export_curl` 自动脱敏 `Authorization`、`X-API-Key` 与 `Cookie`。
-- **SSRF 防护与三层写拦截（G5）**：内置 SSRF 拦截；默认 `readOnly: true` 阻断 `POST`/`PUT`/`PATCH`/`DELETE` 及 GraphQL `mutation`，开启写模式后变更调用仍强制经 Fail-Closed `ctx.approval`。
+- **零上下文膨胀的本地懒索引**：将大型 OpenAPI 3.1 / GraphQL 规范索引在本地，仅暴露 6 个固定工具并按需读取单端点 Schema。
+- **凭据隔离注入与自动脱敏**：鉴权请求头统一经由 `dsh-keyseam`（`perrylinkSecret`）在宿主侧注入；`api_export_curl` 自动脱敏 `Authorization`、`X-API-Key` 与 `Cookie`。
+- **SSRF 防护与三层写拦截**：内置 SSRF 拦截；默认 `readOnly: true` 阻断 `POST`/`PUT`/`PATCH`/`DELETE` 及 GraphQL `mutation`，开启写模式后变更调用仍强制经 Fail-Closed `ctx.approval`。
 - **规范版本差异对比**：内置 `api_diff_specs`，便于在接口升级前快速识别破坏性变更。
 
 ## 工作原理
