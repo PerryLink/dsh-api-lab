@@ -116,7 +116,16 @@ export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig>
     return next()
   })
 
-  const registerAll = () => { for (const tool of createTools(engine, ctx.get('approval'))) ctx.tools.register(tool) }
-  if (typeof ctx.effect === 'function') ctx.effect(() => { registerAll(); return () => {} })
+  const registerAll = (): (() => void) => {
+    const disposers: Array<() => void> = []
+    for (const tool of createTools(engine, ctx.get('approval'))) {
+      const dispose = ctx.tools.register(tool)
+      if (typeof dispose === 'function') disposers.push(dispose)
+    }
+    return () => {
+      for (const dispose of disposers.reverse()) dispose()
+    }
+  }
+  if (typeof ctx.effect === 'function') ctx.effect(registerAll, 'dsh-api-lab: tools')
   else registerAll()
 }

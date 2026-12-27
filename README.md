@@ -5,7 +5,7 @@
 [English](README-en.md)
 
 <!-- automd:compat -->
-DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0` · Node `>=24.9.0 <25` · OpenAPI 3.1 / GraphQL 懒索引与接口调试插件
+DeepSeek Harness `>=0.4.0-rc.1 <0.5.0-0` · Node `>=24.9.0 <25` · OpenAPI 3.1 / GraphQL 懒索引与接口调试插件
 <!-- automd:compat -->
 
 ## 简介
@@ -34,6 +34,11 @@ dsh plugin --profile <profile> add dsh-api-lab
 ```
 
 3. 如需调用带鉴权请求头的接口，请先安装并配置 `dsh-keyseam`（无鉴权的公开 OpenAPI/GraphQL 规范可直接本地调试）。在会话中发一条只读验活指令（例如：“用 `api_register_spec` 导入 `./openapi.yaml`，再检索所有 `/users` 相关端点并导出脱敏 curl”）。
+
+
+### 从 DSH Desktop 市场安装
+
+所有 PerryLink 插件均可在 DSH Desktop 内置市场中浏览：**市场 → 来源 → 添加来源 → 粘贴** `https://perrylink-dsh-catalog.perrylink.workers.dev/catalog-source.json` **→ 选中**。安装仍需通过市场的 npm 身份校验与你的确认。
 
 ## 核心能力
 
@@ -75,7 +80,7 @@ dsh plugin --profile <profile> add dsh-api-lab
 
 ## 兼容性
 
-- **DeepSeek Harness**：`>=0.4.0-alpha.1 <0.5.0-0`
+- **DeepSeek Harness**：`>=0.4.0-rc.1 <0.5.0-0`
 - **Node.js**：`>=24.9.0 <25`
 - **包管理器**：`pnpm@11.28.5`
 
