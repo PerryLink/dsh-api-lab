@@ -16,6 +16,7 @@ function defineTool<S extends ParameterSchemaSpec, R>(options: {
   description: string
   parameters: S
   output: { schema: ValueSchemaSpec; render: (args: InferArgs<S>, value: any) => TextBlock[] }
+  isConcurrencySafe?: (args: InferArgs<S>) => boolean
   execute: (args: InferArgs<S>, exec?: any) => Promise<R>
 }): ToolDefinition {
   return baseDefineTool(options as never)
@@ -30,20 +31,62 @@ export interface ApiLabContext extends Context {
 
 const text = (v: string) => [{ type: 'text' as const, text: clampSummary(v) }]
 
+const SETUP_HINT_SCHEMA: ValueSchemaSpec = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    code: { type: 'string' },
+    summary: { type: 'string' },
+    nextAction: { type: 'string' },
+    yamlSnippet: { type: 'string' },
+    docUrl: { type: 'string' },
+  },
+}
+
+const ENDPOINT_META_SCHEMA: ValueSchemaSpec = {
+  type: 'object',
+  properties: {
+    specId: { type: 'string' },
+    method: { type: 'string' },
+    path: { type: 'string' },
+    operationId: { type: 'string' },
+    summary: { type: 'string' },
+  },
+  additionalProperties: false,
+}
+
 export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
   const registerSpec = defineTool({
     name: 'api_register_spec',
     description: 'Index an OpenAPI 3.1 JSON spec locally without inflating DSH tool count.',
     parameters: { specId: { type: 'string', required: true }, spec: { type: 'object', required: true, additionalProperties: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { indexedEndpoints: number }) => text(`Indexed ${v.indexedEndpoints} endpoint(s).`) },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          specId: { type: 'string' },
+          indexedEndpoints: { type: 'number' },
+        },
+      },
+      render: (_a, v: { indexedEndpoints: number }) => text(`Indexed ${v.indexedEndpoints} endpoint(s).`),
+    },
     async execute(args) { return engine.registerSpec(args.specId, args.spec as never) },
   })
   const searchEndpoints = defineTool({
     name: 'api_search_endpoints',
     description: 'Search indexed OpenAPI/GraphQL endpoints by keyword.',
     parameters: { query: { type: 'string', required: true }, specId: { type: 'string' } },
+    isConcurrencySafe: () => true,
     output: {
-      schema: { type: 'object', additionalProperties: true },
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          endpoints: { type: 'array', items: ENDPOINT_META_SCHEMA },
+          setupHint: SETUP_HINT_SCHEMA,
+        },
+      },
       render: (_a, v: { endpoints: unknown[]; setupHint?: SetupHintPayload }) =>
         text(v.endpoints.length > 0 ? `Matched ${v.endpoints.length} endpoint(s).` : (v.setupHint ? formatSetupHintText(v.setupHint) : 'Matched 0 endpoint(s).')),
     },
@@ -66,28 +109,79 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
     name: 'api_get_endpoint_schema',
     description: 'Fetch schema details for a single endpoint on demand.',
     parameters: { specId: { type: 'string', required: true }, method: { type: 'string', required: true }, path: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { method: string; path: string }) => text(`Schema for ${v.method} ${v.path}`) },
+    isConcurrencySafe: () => true,
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          specId: { type: 'string' },
+          method: { type: 'string' },
+          path: { type: 'string' },
+          operationId: { type: 'string' },
+          summary: { type: 'string' },
+          schema: { type: 'object', additionalProperties: true },
+        },
+      },
+      render: (_a, v: { method: string; path: string }) => text(`Schema for ${v.method} ${v.path}`),
+    },
     async execute(args) { return engine.getEndpointSchema(args.specId, args.method, args.path) },
   })
   const apiRequest = defineTool({
     name: 'api_request',
     description: 'Prepare/execute an SSRF-guarded API request. Mutating HTTP/GraphQL calls require readOnly=false and ctx.approval.',
     parameters: { method: { type: 'string', required: true }, url: { type: 'string', required: true }, body: { type: 'string' }, secretRef: { type: 'string' } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { method: string; url: string }) => text(`${v.method} ${v.url}`) },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          prepared: { type: 'boolean' },
+          method: { type: 'string' },
+          url: { type: 'string' },
+          headers: { type: 'object', additionalProperties: true },
+          secretRef: { type: 'string' },
+        },
+      },
+      render: (_a, v: { method: string; url: string }) => text(`${v.method} ${v.url}`),
+    },
     async execute(args) { return engine.prepareRequest(args, approval) },
   })
   const diffSpecs = defineTool({
     name: 'api_diff_specs',
     description: 'Diff two indexed OpenAPI specs to list added and removed endpoints.',
     parameters: { baseSpecId: { type: 'string', required: true }, nextSpecId: { type: 'string', required: true } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { added: string[]; removed: string[] }) => text(`Added=${v.added.length}, Removed=${v.removed.length}`) },
+    isConcurrencySafe: () => true,
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          baseSpecId: { type: 'string' },
+          nextSpecId: { type: 'string' },
+          added: { type: 'array', items: { type: 'string' } },
+          removed: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      render: (_a, v: { added: string[]; removed: string[] }) => text(`Added=${v.added.length}, Removed=${v.removed.length}`),
+    },
     async execute(args) { return engine.diffSpecs(args.baseSpecId, args.nextSpecId) },
   })
   const exportCurl = defineTool({
     name: 'api_export_curl',
     description: 'Export a sanitized cURL command with all Authorization/API-key headers redacted.',
     parameters: { method: { type: 'string', required: true }, url: { type: 'string', required: true }, body: { type: 'string' } },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v: { curl: string }) => text(v.curl) },
+    isConcurrencySafe: () => true,
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          curl: { type: 'string' },
+        },
+      },
+      render: (_a, v: { curl: string }) => text(v.curl),
+    },
     async execute(args) { return { curl: engine.exportCurl(args) } },
   })
 
@@ -95,6 +189,8 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
 }
 
 export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig> = {}): Promise<void> {
+  const fiber = (ctx as { fiber?: { isDisposed?: boolean; signal?: AbortSignal } }).fiber
+  if (fiber?.isDisposed || fiber?.signal?.aborted) return
   const config: ApiLabConfig = { ...DEFAULT_API_LAB_CONFIG, ...rawConfig }
   const engine = new ApiLabEngine(config)
   if (!config.enabled) return
