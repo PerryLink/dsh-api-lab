@@ -5,7 +5,7 @@
 [中文](README.md)
 
 <!-- automd:compat -->
-DeepSeek Harness `>=0.4.0-rc.1 <0.5.0-0` · Node `>=24.9.0 <25 || >=26.13.1` · OpenAPI 3.1 / GraphQL lazy-index workbench
+DeepSeek Harness `>=0.4.0-rc.1 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · OpenAPI 3.1 / GraphQL lazy-index workbench
 <!-- automd:compat -->
 
 ## Overview
@@ -41,6 +41,7 @@ dsh plugin --profile <profile> add dsh-api-lab
 - **Credential isolation & automatic redaction**: Injects authentication headers through `dsh-keyseam` (`perrylinkSecret`) and automatically masks `Authorization`, `X-API-Key`, and `Cookie` in `api_export_curl`.
 - **SSRF blocking & 3-layer write protection**: Blocks SSRF targets; defaults to `readOnly: true` to reject `POST`/`PUT`/`PATCH`/`DELETE` and GraphQL `mutation`, and requires Fail-Closed `ctx.approval` even when write mode is enabled.
 - **Spec diffing**: Compares two API specification versions via `api_diff_specs` to spot breaking changes before rollout.
+- **Postman & Insomnia collection import (`0.2.0`)**: Converts Postman v2.0/v2.1 and Insomnia v4 collections directly into OpenAPI 3.1 specs while redacting auth headers into `${credential:REF}` placeholders.
 
 ## How It Works
 

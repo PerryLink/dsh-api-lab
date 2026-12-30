@@ -46,6 +46,7 @@ dsh plugin --profile <profile> add dsh-api-lab
 - **凭据隔离注入与自动脱敏**：鉴权请求头统一经由 `dsh-keyseam`（`perrylinkSecret`）在宿主侧注入；`api_export_curl` 自动脱敏 `Authorization`、`X-API-Key` 与 `Cookie`。
 - **SSRF 防护与三层写拦截**：内置 SSRF 拦截；默认 `readOnly: true` 阻断 `POST`/`PUT`/`PATCH`/`DELETE` 及 GraphQL `mutation`，开启写模式后变更调用仍强制经 Fail-Closed `ctx.approval`。
 - **规范版本差异对比**：内置 `api_diff_specs`，便于在接口升级前快速识别破坏性变更。
+- **Postman / Insomnia 集合直导（`0.2.0`）**：支持将 Postman v2.0/v2.1 与 Insomnia v4 导出集合直接转换为 OpenAPI 3.1 规范，并将敏感认证头自动脱敏为 `${credential:REF}` 引用。
 
 ## 工作原理
 
