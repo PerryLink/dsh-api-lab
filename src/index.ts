@@ -4,6 +4,7 @@ import { ApiLabError, DEFAULT_API_LAB_CONFIG, type ApiLabConfig, type ApprovalGa
 import { ApiLabEngine } from './core.js'
 import { clampSummary, isMutatingApiCall } from './guards.js'
 import { formatSetupHintText, toStructuredSetupHint, type SetupHintPayload } from './internal/setup-hint.js'
+import { isFiberLive } from '@perrylink/dsh-core/runtime/lifecycle'
 
 export * from './contracts.js'
 export * from './core.js'
@@ -189,8 +190,7 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
 }
 
 export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig> = {}): Promise<void> {
-  const fiber = (ctx as { fiber?: { isDisposed?: boolean; signal?: AbortSignal } }).fiber
-  if (fiber?.isDisposed || fiber?.signal?.aborted) return
+  if (!isFiberLive(ctx)) return
   const config: ApiLabConfig = { ...DEFAULT_API_LAB_CONFIG, ...rawConfig }
   const engine = new ApiLabEngine(config)
   if (!config.enabled) return
