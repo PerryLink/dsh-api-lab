@@ -1,6 +1,6 @@
 {
   "name": "dsh-api-lab",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Lazy-indexed OpenAPI 3.1 and GraphQL API workbench for DeepSeek Harness: zero tool-bloat endpoint search, dsh-keyseam header injection, SSRF blocking, and Fail-Closed approval on mutating HTTP/GraphQL calls.",
   "type": "module",
   "main": "./lib/index.js",
