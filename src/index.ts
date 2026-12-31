@@ -1,8 +1,14 @@
 import { defineTool as baseDefineTool, type InferArgs, type ParameterSchemaSpec, type ToolDefinition, type ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
-import { ApiLabError, DEFAULT_API_LAB_CONFIG, type ApiLabConfig, type ApprovalGate } from './contracts.js'
+import {
+  ApiLabError,
+  DEFAULT_API_LAB_CONFIG,
+  type ApiLabConfig,
+  type ApprovalGate,
+  type PerrylinkSecretServiceLike,
+} from './contracts.js'
 import { ApiLabEngine } from './core.js'
-import { clampSummary, isMutatingApiCall } from './guards.js'
+import { clampSummary, isMutatingApiCall, sanitizeUrlForOutput } from './guards.js'
 import { formatSetupHintText, toStructuredSetupHint, type SetupHintPayload } from './internal/setup-hint.js'
 import { isFiberLive } from '@perrylink/dsh-core/runtime/lifecycle'
 
@@ -57,11 +63,15 @@ const ENDPOINT_META_SCHEMA: ValueSchemaSpec = {
   additionalProperties: false,
 }
 
-export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
+export function createTools(engine: ApiLabEngine, approval?: ApprovalGate, secretService?: PerrylinkSecretServiceLike) {
   const registerSpec = defineTool({
     name: 'api_register_spec',
-    description: 'Index an OpenAPI 3.1 JSON spec locally without inflating DSH tool count.',
-    parameters: { specId: { type: 'string', required: true }, spec: { type: 'object', required: true, additionalProperties: true } },
+    description: 'Index an OpenAPI 3.1 JSON spec or GraphQL schema locally without inflating DSH tool count.',
+    parameters: {
+      specId: { type: 'string', required: true },
+      spec: { type: 'object', additionalProperties: true },
+      sdl: { type: 'string' },
+    },
     output: {
       schema: {
         type: 'object',
@@ -73,7 +83,10 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
       },
       render: (_a, v: { indexedEndpoints: number }) => text(`Indexed ${v.indexedEndpoints} endpoint(s).`),
     },
-    async execute(args) { return engine.registerSpec(args.specId, args.spec as never) },
+    async execute(args) {
+      const payload = args.sdl !== undefined ? args.sdl : args.spec
+      return engine.registerSpec(args.specId, payload as never)
+    },
   })
   const searchEndpoints = defineTool({
     name: 'api_search_endpoints',
@@ -131,23 +144,50 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
   })
   const apiRequest = defineTool({
     name: 'api_request',
-    description: 'Prepare/execute an SSRF-guarded API request. Mutating HTTP/GraphQL calls require readOnly=false and ctx.approval.',
-    parameters: { method: { type: 'string', required: true }, url: { type: 'string', required: true }, body: { type: 'string' }, secretRef: { type: 'string' } },
+    description: 'Prepare and execute an SSRF-guarded API request. Mutating HTTP/GraphQL calls require readOnly=false and ctx.approval.',
+    parameters: {
+      method: { type: 'string', required: true },
+      url: { type: 'string', required: true },
+      headers: { type: 'object', additionalProperties: true },
+      body: { type: 'string' },
+      secretRef: { type: 'string' },
+      execute: { type: 'boolean' },
+    },
     output: {
       schema: {
         type: 'object',
         additionalProperties: false,
         properties: {
           prepared: { type: 'boolean' },
+          executed: { type: 'boolean' },
+          status: { type: 'number' },
           method: { type: 'string' },
           url: { type: 'string' },
           headers: { type: 'object', additionalProperties: true },
+          responseBody: { type: 'string' },
           secretRef: { type: 'string' },
         },
       },
-      render: (_a, v: { method: string; url: string }) => text(`${v.method} ${v.url}`),
+      render: (_a, v: { method: string; url: string; status?: number }) =>
+        text(v.status !== undefined ? `${v.method} ${v.url} -> HTTP ${v.status}` : `${v.method} ${v.url}`),
     },
-    async execute(args) { return engine.prepareRequest(args, approval) },
+    async execute(args, exec) {
+      return engine.prepareRequest(
+        {
+          method: args.method,
+          url: args.url,
+          headers: args.headers as Record<string, string> | undefined,
+          body: args.body,
+          secretRef: args.secretRef,
+          execute: args.execute,
+          agent: exec?.agent,
+          callId: exec?.callId,
+          signal: exec?.signal,
+        },
+        approval,
+        secretService,
+      )
+    },
   })
   const diffSpecs = defineTool({
     name: 'api_diff_specs',
@@ -171,8 +211,13 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
   })
   const exportCurl = defineTool({
     name: 'api_export_curl',
-    description: 'Export a sanitized cURL command with all Authorization/API-key headers redacted.',
-    parameters: { method: { type: 'string', required: true }, url: { type: 'string', required: true }, body: { type: 'string' } },
+    description: 'Export a sanitized cURL command with all Authorization/API-key headers, URL userinfo, and body secrets redacted.',
+    parameters: {
+      method: { type: 'string', required: true },
+      url: { type: 'string', required: true },
+      headers: { type: 'object', additionalProperties: true },
+      body: { type: 'string' },
+    },
     isConcurrencySafe: () => true,
     output: {
       schema: {
@@ -184,7 +229,16 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
       },
       render: (_a, v: { curl: string }) => text(v.curl),
     },
-    async execute(args) { return { curl: engine.exportCurl(args) } },
+    async execute(args) {
+      return {
+        curl: engine.exportCurl({
+          method: args.method,
+          url: args.url,
+          headers: args.headers as Record<string, string> | undefined,
+          body: args.body,
+        }),
+      }
+    },
   })
 
   return [registerSpec, searchEndpoints, getEndpointSchema, apiRequest, diffSpecs, exportCurl]
@@ -193,29 +247,41 @@ export function createTools(engine: ApiLabEngine, approval?: ApprovalGate) {
 export async function apply(ctx: ApiLabContext, rawConfig: Partial<ApiLabConfig> = {}): Promise<void> {
   if (!isFiberLive(ctx)) return
   const config: ApiLabConfig = { ...DEFAULT_API_LAB_CONFIG, ...rawConfig }
-  const engine = new ApiLabEngine(config)
+  const secretService = (typeof ctx.get === 'function' ? ctx.get('perrylinkSecret' as never) : undefined) as PerrylinkSecretServiceLike | undefined
+  const engine = new ApiLabEngine(config, secretService)
   if (!config.enabled) return
 
   ctx.on?.('tools/pre-execute', async (exec, next) => {
-    if (exec.name === 'api_request' && config.readOnly) {
-      if (isMutatingApiCall(String((exec.arguments as Record<string, unknown> | undefined)?.method ?? 'GET'), String((exec.arguments as Record<string, unknown> | undefined)?.body ?? ''))) {
-        throw new ApiLabError(
-          'E_API_PREEXEC_BLOCKED',
-          formatSetupHintText({
-            code: 'E_API_PREEXEC_BLOCKED',
-            summary: 'tools/pre-execute blocked mutating API call in readOnly mode.',
-            nextAction: '在 dsh-api-lab 配置中设置 readOnly: false 并重启 profile，再经由审批网关发送写入请求。',
-            yamlSnippet: 'config:\n  readOnly: false',
-          }),
-        )
+    if (exec.name === 'api_request') {
+      const args = (exec.arguments as Record<string, unknown> | undefined) ?? {}
+      const method = String(args.method ?? 'GET')
+      const body = args.body !== undefined ? String(args.body) : undefined
+      const url = args.url !== undefined ? String(args.url) : ''
+      if (isMutatingApiCall(method, body, url)) {
+        if (config.readOnly) {
+          throw new ApiLabError(
+            'E_API_PREEXEC_BLOCKED',
+            formatSetupHintText({
+              code: 'E_API_PREEXEC_BLOCKED',
+              summary: 'tools/pre-execute blocked mutating API call in readOnly mode.',
+              nextAction: '在 dsh-api-lab 配置中设置 readOnly: false 并重启 profile，再经由审批网关发送写入请求。',
+              yamlSnippet: 'config:\n  readOnly: false',
+            }),
+          )
+        }
+        return {
+          kind: 'ask' as const,
+          reason: `Mutating API request: ${method.toUpperCase()} ${sanitizeUrlForOutput(url)}`,
+        }
       }
     }
     return next()
   })
 
+  const approval = typeof ctx.get === 'function' ? ctx.get('approval') : ctx.approval
   const registerAll = (): (() => void) => {
     const disposers: Array<() => void> = []
-    for (const tool of createTools(engine, ctx.get('approval'))) {
+    for (const tool of createTools(engine, approval, secretService)) {
       const dispose = ctx.tools.register(tool)
       if (typeof dispose === 'function') disposers.push(dispose)
     }
