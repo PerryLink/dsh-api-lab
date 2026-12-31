@@ -4,7 +4,12 @@
  * raw Authorization / API-Key header values into `${credential:REF}` recommendations.
  */
 
-const SECRET_HEADER_RE = /^(?:authorization|x-api-key|api-key|x-auth-token|cookie)$/i
+const SECRET_HEADER_RE =
+  /^(?:authorization|proxy-authorization|x-api-key|api-key|x-auth-token|x-access-token|x-secret-key|x-api-token|x-csrf-token|private-token|cookie|set-cookie)$/i
+const SECRET_QUERY_RE = /^(?:api_?key|access_?token|auth_?token|token|secret|key|password)$/i
+const FORBIDDEN_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const MAX_IMPORT_DEPTH = 32
+const MAX_IMPORT_ENDPOINTS = 2000
 
 export interface ImportedEndpoint {
   readonly method: string
@@ -71,6 +76,20 @@ function buildResult(
         }
       }
     }
+    try {
+      const parsedUrl = new URL(String(entry.url || '').replace(/\{\{[^}]+\}\}/g, 'placeholder'))
+      for (const qk of parsedUrl.searchParams.keys()) {
+        if (SECRET_QUERY_RE.test(qk)) {
+          const label = `query:${qk}`
+          if (!redactedHeaders.includes(label)) redactedHeaders.push(label)
+          if (!credRecs.has(label.toLowerCase())) {
+            credRecs.set(label.toLowerCase(), `\${credential:api-lab/${slug(name)}/${slug(qk)}}`)
+          }
+        }
+      }
+    } catch {
+      // relative or templated URL
+    }
 
     endpoints.push({
       method,
@@ -80,11 +99,15 @@ function buildResult(
       redactedHeaders,
     })
 
-    const lowerMethod = method.toLowerCase()
-    if (!paths[path]) paths[path] = {}
-    paths[path]![lowerMethod] = {
-      summary: entry.summary || `${method} ${path}`,
-      operationId: `${lowerMethod}_${slug(entry.summary || path)}_${i + 1}`,
+    if (!FORBIDDEN_PATH_KEYS.has(path)) {
+      const lowerMethod = method.toLowerCase()
+      if (!FORBIDDEN_PATH_KEYS.has(lowerMethod)) {
+        if (!Object.prototype.hasOwnProperty.call(paths, path)) paths[path] = {}
+        paths[path]![lowerMethod] = {
+          summary: entry.summary || `${method} ${path}`,
+          operationId: `${lowerMethod}_${slug(entry.summary || path)}_${i + 1}`,
+        }
+      }
     }
   }
 
@@ -119,14 +142,15 @@ export function importPostmanCollection(payload: unknown): CollectionImportResul
 
   const collected: Array<{ method: string; url: string; summary: string; folder: string; headers: Array<{ key: string; value?: string }> }> = []
 
-  const walk = (items: unknown, folderPath: string) => {
-    if (!Array.isArray(items)) return
+  const walk = (items: unknown, folderPath: string, depth: number) => {
+    if (depth > MAX_IMPORT_DEPTH || collected.length >= MAX_IMPORT_ENDPOINTS || !Array.isArray(items)) return
     for (const item of items) {
+      if (collected.length >= MAX_IMPORT_ENDPOINTS) break
       if (!item || typeof item !== 'object') continue
       const rec = item as Record<string, unknown>
       const itemName = typeof rec.name === 'string' ? rec.name : ''
       if (Array.isArray(rec.item)) {
-        walk(rec.item, folderPath ? `${folderPath}/${itemName}` : itemName)
+        walk(rec.item, folderPath ? `${folderPath}/${itemName}` : itemName, depth + 1)
         continue
       }
       if (rec.request && typeof rec.request === 'object') {
@@ -138,12 +162,21 @@ export function importPostmanCollection(payload: unknown): CollectionImportResul
             : urlField && typeof urlField === 'object' && typeof (urlField as Record<string, unknown>).raw === 'string'
               ? String((urlField as Record<string, unknown>).raw)
               : '/'
-        const headers = Array.isArray(req.header)
-          ? (req.header as Array<Record<string, unknown>>).map((h) => ({
-              key: String(h?.key ?? ''),
-              value: typeof h?.value === 'string' ? h.value : undefined,
-            }))
+        const headers: Array<{ key: string; value?: string }> = Array.isArray(req.header)
+          ? (req.header as Array<Record<string, unknown>>).map((h) =>
+              typeof h?.value === 'string'
+                ? { key: String(h?.key ?? ''), value: h.value }
+                : { key: String(h?.key ?? '') },
+            )
           : []
+        if (req.auth && typeof req.auth === 'object') {
+          const authType = String((req.auth as Record<string, unknown>).type ?? '').toLowerCase()
+          if (authType === 'bearer' || authType === 'basic' || authType === 'oauth2') {
+            headers.push({ key: 'Authorization' })
+          } else if (authType === 'apikey') {
+            headers.push({ key: 'X-Api-Key' })
+          }
+        }
         collected.push({
           method: typeof req.method === 'string' ? req.method : 'GET',
           url: rawUrl,
@@ -155,7 +188,7 @@ export function importPostmanCollection(payload: unknown): CollectionImportResul
     }
   }
 
-  walk(root.item, '')
+  walk(root.item, '', 0)
   return buildResult('postman-v2', name, collected)
 }
 

@@ -1,3 +1,4 @@
+import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { ApiLabError, type ApprovalGate } from './contracts.js'
 
@@ -99,6 +100,44 @@ export function assertSafeApiUrl(rawUrl: string, allowedDomains: readonly string
     })
   ) {
     throw new ApiLabError('E_API_DOMAIN_DENIED', `Host "${host}" is not in allowedDomains`)
+  }
+  return parsed
+}
+
+export async function assertSafeApiUrlWithDns(
+  rawUrl: string,
+  allowedDomains: readonly string[] = [],
+): Promise<URL> {
+  const parsed = assertSafeApiUrl(rawUrl, allowedDomains)
+  const host = normalizeHost(parsed.hostname)
+  if (isIP(host) !== 0 || isExplicitlyAllowedHost(host, allowedDomains)) {
+    return parsed
+  }
+  let records
+  try {
+    records = await dnsLookup(host, { all: true })
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code
+    if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return parsed
+    throw err
+  }
+  for (const rec of records) {
+    const ipv4 = extractMappedIpv4(rec.address)
+    const blockedV6 =
+      rec.family === 6 &&
+      (rec.address === '::' ||
+        rec.address === '::1' ||
+        rec.address.startsWith('fc') ||
+        rec.address.startsWith('fd') ||
+        /^fe[89ab]/i.test(rec.address) ||
+        rec.address.startsWith('fec0') ||
+        rec.address.startsWith('64:ff9b:'))
+    if (blockedV6 || (ipv4 !== undefined && isPrivateIpv4(ipv4))) {
+      throw new ApiLabError(
+        'E_API_SSRF_BLOCKED',
+        `SSRF guard blocked DNS resolution of "${host}" to internal IP ${rec.address}`,
+      )
+    }
   }
   return parsed
 }

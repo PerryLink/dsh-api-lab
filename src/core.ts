@@ -9,6 +9,7 @@ import {
 } from './contracts.js'
 import {
   assertSafeApiUrl,
+  assertSafeApiUrlWithDns,
   clampSummary,
   enforceApiMutationGate,
   redactAuthHeaders,
@@ -19,6 +20,8 @@ import {
 const HTTP_METHODS = /^(get|post|put|patch|delete|head|options)$/i
 const MAX_REDIRECT_HOPS = 5
 
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 function resolveJsonPointer(root: Record<string, unknown>, ref: string): unknown {
   if (!ref.startsWith('#/')) return undefined
   const parts = ref
@@ -27,7 +30,8 @@ function resolveJsonPointer(root: Record<string, unknown>, ref: string): unknown
     .map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'))
   let cur: unknown = root
   for (const part of parts) {
-    if (!cur || typeof cur !== 'object') return undefined
+    if (FORBIDDEN_PROTO_KEYS.has(part)) return undefined
+    if (!cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, part)) return undefined
     cur = (cur as Record<string, unknown>)[part]
   }
   return cur
@@ -55,7 +59,7 @@ function derefObject(
       if (resolved && typeof resolved === 'object' && !Array.isArray(resolved)) {
         const merged: Record<string, unknown> = { ...(resolved as Record<string, unknown>) }
         for (const [k, v] of Object.entries(obj)) {
-          if (k !== '$ref') merged[k] = derefObject(root, v, nextSeen, depth + 1)
+          if (k !== '$ref' && !FORBIDDEN_PROTO_KEYS.has(k)) merged[k] = derefObject(root, v, nextSeen, depth + 1)
         }
         return merged
       }
@@ -65,7 +69,7 @@ function derefObject(
   }
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(obj)) {
-    out[k] = derefObject(root, v, seen, depth + 1)
+    if (!FORBIDDEN_PROTO_KEYS.has(k)) out[k] = derefObject(root, v, seen, depth + 1)
   }
   return out
 }
@@ -77,20 +81,23 @@ function parseGraphqlSdl(specId: string, sdl: string): ApiEndpointRecord[] {
   while ((match = blockRe.exec(sdl)) !== null) {
     const kind = match[1]
     const method = kind === 'Mutation' ? 'POST' : 'GET'
-    const body = match[2] ?? ''
-    for (const rawLine of body.split(/\r?\n/)) {
-      const line = rawLine.replace(/#.*$/, '').trim()
+    const rawBody = (match[2] ?? '').replace(/"""[\s\S]*?"""/g, '').replace(/#[^\r\n]*/g, '')
+    // Collapse multi-line parenthesized argument lists onto a single line
+    const normalizedBody = rawBody.replace(/\(([^()]*)\)/g, (_m, args: string) => `(${args.replace(/\s+/g, ' ').trim()})`)
+    for (const rawLine of normalizedBody.split(/\r?\n/)) {
+      const line = rawLine.trim()
       if (!line) continue
-      const fieldMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s*:\s*(.+)$/.exec(line)
+      const fieldMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s*:\s*([^@]+)/.exec(line)
       if (!fieldMatch) continue
       const fieldName = fieldMatch[1]
+      const returnType = fieldMatch[2].trim()
       endpoints.push({
         specId,
         method,
         path: `/graphql#${kind}.${fieldName}`,
         operationId: fieldName,
-        summary: `GraphQL ${kind}.${fieldName}: ${fieldMatch[2].trim()}`,
-        schema: { graphqlType: kind, field: fieldName, returnType: fieldMatch[2].trim() },
+        summary: `GraphQL ${kind}.${fieldName}: ${returnType}`,
+        schema: { graphqlType: kind, field: fieldName, returnType },
       })
     }
   }
@@ -368,8 +375,9 @@ export class ApiLabEngine {
     signal?: AbortSignal,
   ): Promise<{ status: number; body: string }> {
     let currentUrl = initialUrl
+    let activeHeaders: Record<string, string> = { ...headers }
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
-      assertSafeApiUrl(currentUrl, this.#config.allowedDomains)
+      const safeCurrent = await assertSafeApiUrlWithDns(currentUrl, this.#config.allowedDomains)
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), this.#config.timeoutMs ?? 10000)
       timer.unref?.()
@@ -380,7 +388,7 @@ export class ApiLabEngine {
       try {
         res = await fetch(currentUrl, {
           method,
-          headers,
+          headers: activeHeaders,
           body: method === 'GET' || method === 'HEAD' ? undefined : body,
           redirect: 'manual',
           signal: combinedSignal,
@@ -395,8 +403,17 @@ export class ApiLabEngine {
           throw new ApiLabError('E_API_TOO_MANY_REDIRECTS', `Exceeded max redirect hops (${MAX_REDIRECT_HOPS})`)
         }
         const nextUrl = new URL(loc, currentUrl)
-        assertSafeApiUrl(nextUrl.toString(), this.#config.allowedDomains)
-        currentUrl = nextUrl.toString()
+        const safeNext = await assertSafeApiUrlWithDns(nextUrl.toString(), this.#config.allowedDomains)
+        if (safeNext.origin !== safeCurrent.origin) {
+          const stripped: Record<string, string> = {}
+          for (const [k, v] of Object.entries(activeHeaders)) {
+            if (!/^(?:authorization|proxy-authorization|cookie|x-api-key|api-key|x-auth-token)$/i.test(k)) {
+              stripped[k] = v
+            }
+          }
+          activeHeaders = stripped
+        }
+        currentUrl = safeNext.toString()
         continue
       }
       const text = await res.text()
