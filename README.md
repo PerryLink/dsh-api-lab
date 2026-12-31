@@ -1,26 +1,49 @@
+<div align="center">
+
 # dsh-api-lab
 
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) [![DSH plugin](https://img.shields.io/badge/dsh--plugin-✅-green)](https://github.com/topics/dsh-plugin)
+**面向 DeepSeek Harness 的 OpenAPI 3.1 / GraphQL 懒索引与安全调试工作台**
 
-[English](README-en.md)
+`DSH >=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0` · `Node ^24.22.3 || >=26.13.1` · `Apache-2.0`
+
+**简体中文** · [English](README-en.md) · [繁體中文](README-zh-TW.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · [हिन्दी](README-hi.md) · [Español](README-es.md) · [Português](README-pt.md) · [Français](README-fr.md) · [Deutsch](README-de.md) · [Русский](README-ru.md)
+
+</div>
 
 <!-- automd:compat -->
 DeepSeek Harness `>=0.4.0-rc.1 <0.5.0-0`（兼容 `0.4.1-alpha.1` PTC 默认模式） · Node `^24.22.3 || >=26.13.1` · OpenAPI 3.1 / GraphQL 懒索引与接口调试插件
 <!-- /automd:compat -->
 
-## 简介
+## 痛点与定位
 
-`dsh-api-lab`是面向 OpenAPI 3.1 与 GraphQL 接口调试的 DeepSeek Harness 插件。插件通过本地懒索引按需检索端点与 Schema，避免把数百个 API 端点直接注册为 Agent 工具导致上下文膨胀，并结合 `dsh-keyseam` 密钥隔离注入、SSRF 防护与 Fail-Closed `ctx.approval` 审批机制保障调用安全。
+直接把包含数百个端点的 OpenAPI 或 GraphQL 规范全部注册为 Agent 工具，会瞬间撑爆模型上下文并引发误调用。`dsh-api-lab` 采用**本地懒索引架构**，仅固定暴露 **6 个轻量工具**，让 Agent 按需检索端点、拉取单端点 Schema、对比版本差异并安全发包，同时默认开启 `readOnly: true` 与多重网络/凭据隔离防护。
 
-## 快速上手
+- **零上下文膨胀**：支持 OpenAPI 3.1、GraphQL SDL（含多行参数与三引号 docstring），以及 Postman v2.0/v2.1 与 Insomnia v4 集合直导。
+- **凭据零明文暴露**：鉴权请求头经 `dsh-keyseam`（`perrylinkSecret`）在宿主侧注入，导入集合时自动将 `req.auth`、查询参数与敏感请求头脱敏为 `${credential:REF}`，`api_export_curl` 自动屏蔽敏感头。
+- **纵深安全门禁**：`api_request` 逐跳执行 DNS 解析 SSRF 校验（`assertSafeApiUrlWithDns`）并在跨源重定向时剥离凭据头；写操作与 GraphQL `mutation` 强制经过 Fail-Closed `ctx.approval`。
 
-1. 安装插件：
+## 架构与数据流
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dsh-api-lab-flow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/dsh-api-lab-flow-light.svg">
+  <img alt="dsh-api-lab 懒索引与安全调试工作台架构图" src="docs/assets/dsh-api-lab-flow-light.svg">
+</picture>
+
+1. **规范导入与解析**：通过 `api_register_spec` 解析 OpenAPI 3.1、GraphQL 或 Postman/Insomnia 导出集合，内置递归深度（32 层）、端点数（2000 条）上限与 `__proto__`/`constructor`/`prototype` 原型污染防护。
+2. **按需检索与 Schema 摘要**：`api_search_endpoints`、`api_get_endpoint_schema` 与 `api_diff_specs` 仅返回命中的精简摘要（受 `maxSummaryBytes` 约束），不消耗多余 Token。
+3. **SSRF 与写审批门禁**：`api_request` 按序校验 `allowedDomains` 白名单、逐跳 DNS SSRF 防护、跨源重定向凭据剥离，以及 `readOnly` / Fail-Closed `ctx.approval` 审批。
+4. **安全执行与脱敏导出**：通过 `dsh-keyseam` 在宿主侧注入真实凭据发起请求，或使用 `api_export_curl` 导出自动脱敏的 `curl` 命令。
+
+## 3 分钟上手
+
+### 1. 安装插件
 
 ```bash
 dsh plugin --profile <profile> add dsh-api-lab
 ```
 
-2. 在 Profile 中挂载 `cordis.patch.yml`（默认 `readOnly: true`）：
+### 2. 在 Profile 中挂载 `cordis.patch.yml`
 
 ```yaml
 - insert:
@@ -33,84 +56,48 @@ dsh plugin --profile <profile> add dsh-api-lab
         maxSummaryBytes: 8192
 ```
 
-3. 如需调用带鉴权请求头的接口，请先安装并配置 `dsh-keyseam`（无鉴权的公开 OpenAPI/GraphQL 规范可直接本地调试）。在会话中发一条只读验活指令（例如：“用 `api_register_spec` 导入 `./openapi.yaml`，再检索所有 `/users` 相关端点并导出脱敏 curl”）。
+### 3. 发送只读验活指令
 
+在会话中直接输入：
+> 使用 `api_register_spec` 导入 `./openapi.yaml`，搜索所有 `/users` 相关端点，并用 `api_export_curl` 导出脱敏 `curl` 命令。
 
-### 从 DSH Desktop 市场安装
+如需调试带鉴权头的接口，配合 `dsh-keyseam` 配置凭据槽位即可（公开规范无需鉴权即可直接调试）。
 
-所有 PerryLink 插件均可在 DSH Desktop 内置市场中浏览：**市场 → 来源 → 添加来源 → 粘贴** `https://perrylink-dsh-catalog.perrylink.workers.dev/catalog-source.json` **→ 选中**。安装仍需通过市场的 npm 身份校验与你的确认。
+## 核心能力与安全边界
 
-## 核心能力
-
-- **零上下文膨胀的本地懒索引**：将大型 OpenAPI 3.1 / GraphQL 规范索引在本地，仅暴露 6 个固定工具并按需读取单端点 Schema。
-- **凭据隔离注入与自动脱敏**：鉴权请求头统一经由 `dsh-keyseam`（`perrylinkSecret`）在宿主侧注入；`api_export_curl` 自动脱敏 `Authorization`、`X-API-Key` 与 `Cookie`。
-- **SSRF 防护与三层写拦截**：内置 SSRF 拦截；默认 `readOnly: true` 阻断 `POST`/`PUT`/`PATCH`/`DELETE` 及 GraphQL `mutation`，开启写模式后变更调用仍强制经 Fail-Closed `ctx.approval`。
-- **规范版本差异对比**：内置 `api_diff_specs`，便于在接口升级前快速识别破坏性变更。
-- **Postman / Insomnia 集合直导（`0.2.0`）**：支持将 Postman v2.0/v2.1 与 Insomnia v4 导出集合直接转换为 OpenAPI 3.1 规范，并将敏感认证头自动脱敏为 `${credential:REF}` 引用。
-
-## 工作原理
-
-1. `api_register_spec` 解析并缓存 OpenAPI 3.1 或 GraphQL 文档，建立可检索的本地端点索引。
-2. `api_search_endpoints` 与 `api_get_endpoint_schema` 按需返回匹配端点及精简 Schema（受 `maxSummaryBytes` 约束）。
-3. `api_request` 先校验 SSRF 策略、`allowedDomains` 白名单及只读/审批门禁，再通过 `dsh-keyseam` 注入鉴权头并执行请求。
-
-## 命令、工具与界面
-
-插件注册 6 个工具，无独立 Web UI 或 CLI 子命令：
-
-| 工具名 | 权限 | 用途 |
+| 工具名 | 权限级别 | 用途与安全机制 |
 | :--- | :--- | :--- |
-| `api_register_spec` | 本地索引 | 注册并懒索引 OpenAPI 3.1 / GraphQL 规范 |
-| `api_search_endpoints` | 只读 | 按关键词或路径检索端点 |
-| `api_get_endpoint_schema` | 只读 | 获取单个端点的请求/响应 Schema |
-| `api_request` | 只读 / 审批写 | 发起受 SSRF 与 `dsh-keyseam` 保护的 HTTP/GraphQL 请求 |
-| `api_diff_specs` | 只读 | 对比两个版本 API 规范的差异 |
-| `api_export_curl` | 只读 | 导出自动脱敏凭据头的 `curl` 命令 |
+| `api_register_spec` | 本地索引 | 解析并缓存 OpenAPI 3.1 / GraphQL / Postman / Insomnia；内置原型污染、深度 32 与 2000 端点上限防护 |
+| `api_search_endpoints` | 只读 | 按关键词、方法或路径检索本地懒索引 |
+| `api_get_endpoint_schema` | 只读 | 按需解引用 `$ref` 并返回单端点请求/响应 Schema（受 `maxSummaryBytes` 约束） |
+| `api_request` | 只读 / 审批写 | 逐跳 `assertSafeApiUrlWithDns` SSRF 校验 + 跨源重定向剥离凭据 + `dsh-keyseam` 注入 + Fail-Closed `ctx.approval` |
+| `api_diff_specs` | 只读 | 对比两个版本 API 规范的增删改与破坏性变更 |
+| `api_export_curl` | 只读 | 导出自动脱敏 `Authorization`、`X-API-Key`、`Cookie` 的 `curl` 命令 |
 
-## 配置
+## 配置说明
 
-常用配置项：`enabled`、`readOnly`（默认 `true`）、`allowedDomains`、`maxSummaryBytes`（默认 `8192`）。
+| 键 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `enabled` | `boolean` | `true` | 是否启用 `perrylink-api-lab` 插件实例 |
+| `readOnly` | `boolean` | `true` | 默认阻断 `POST`/`PUT`/`PATCH`/`DELETE` 与 GraphQL `mutation`；设为 `false` 后仍强制经 Fail-Closed `ctx.approval` |
+| `allowedDomains` | `string[]` | `[]` | 允许 `api_request` 访问的目标域名白名单（建议仅配置测试或预发环境域名） |
+| `maxSummaryBytes` | `number` | `8192` | 单次端点检索与 Schema 摘要输出的最大字节数上限 |
 
-完整配置说明与工具参数见 [配置与工具参考](docs/configuration.md)。
+完整工具参数与配置参考见 [docs/configuration.md](docs/configuration.md)。
 
-## 安全边界、权限与已知限制
-
-- **声明权限**：`network:http-ssrf-guarded`、`credentials:secret-seam`、`approval:api-mutate`。
-- **写操作默认关闭**：默认 `readOnly: true` 拦截全部写方法与 GraphQL `mutation`；即使切换为 `readOnly: false`，所有变更请求仍须通过 Fail-Closed `ctx.approval`。
-- **零明文回显**：鉴权头由 `dsh-keyseam` 注入，导出 `curl` 时自动屏蔽敏感请求头。
-
-## 兼容性
-
-- **DeepSeek Harness**：`>=0.4.0-rc.1 <0.5.0-0`（兼容 `0.4.1-alpha.1` PTC 默认模式）
-- **Node.js**：`^24.22.3 || >=26.13.1`
-- **包管理器**：`pnpm@11.28.5`
-
-## 扩展与进阶
-
-- **限定可访问环境**：在 `allowedDomains` 中仅填入测试或预发环境域名，防止误触生产接口。
-- **联动密钥管理**：配合 `dsh-keyseam` 配置多环境凭据槽位，在无明文密钥暴露的前提下切换调试目标。
-
-## FAQ
-
-**为什么不把 OpenAPI 里的每个端点都注册成一个独立工具？**
-中大型 OpenAPI 文档常包含数百个端点，全部注册为工具会迅速耗尽模型上下文窗口；懒索引模式仅固定暴露 6 个工具，按需拉取目标端点 Schema。
-
-**开启 `readOnly: false` 后，Agent 会自动执行 `DELETE` 请求吗？**
-不会。开启写模式后，所有 `POST`/`PUT`/`PATCH`/`DELETE` 与 GraphQL `mutation` 仍会强制进入 Fail-Closed `ctx.approval` 人工审批。
-
-## 生态与互操作
-
-`dsh-api-lab` 属于 [PerryLink](https://github.com/PerryLink) 维护的 DeepSeek Harness 插件家族，与 `dsh-keyseam`（密钥隔离注入）及 `dsh-browserbox`（受控浏览器调试）原生协同。
-
-## 开发与许可证
-
-本地全量验证（类型检查、单元测试与 G1–G8 静态门禁）：
+## 开发与许可
 
 ```bash
+# 类型检查、构建、单测、G1–G8 静态门禁与 11 语 README 同步校验
 pnpm run check
+
+# 单独运行 11 语 README 同步校验
+pnpm run check:readmes
 ```
 
-本项目基于 [Apache-2.0](LICENSE) 许可证开源。
+- **运行环境**：Node `^24.22.3 || >=26.13.1`，DSH `>=0.3.0-rc.4 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0`，`pnpm@11.28.5`
+- **声明权限**：`network:http-ssrf-guarded`、`credentials:secret-seam`、`approval:api-mutate`
+- **开源协议**：[Apache-2.0](LICENSE)
 
 <!-- automd:footer -->
 <!-- /automd:footer -->

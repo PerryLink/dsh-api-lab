@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" width="960" height="320" role="img" aria-label="dsh-api-lab lazy-indexed API workbench architecture">
+  <defs>
+    <marker id="arrow-d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-g-d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2dd4bf"/>
+    </marker>
+  </defs>
+  <rect width="960" height="320" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="480" y="34" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">dsh-api-lab — Lazy-Indexed OpenAPI 3.1 / GraphQL Workbench</text>
+
+  <!-- Box 1: Specs & Collections -->
+  <rect x="28" y="64" width="200" height="196" rx="10" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <rect x="28" y="64" width="200" height="32" rx="10" fill="#0c4a6e"/>
+  <text x="128" y="85" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#7dd3fc">1. Specs &amp; Importers</text>
+  <text x="44" y="122" font-family="ui-monospace, monospace" font-size="12" fill="#e2e8f0">• OpenAPI 3.1 / JSON</text>
+  <text x="44" y="146" font-family="ui-monospace, monospace" font-size="12" fill="#e2e8f0">• GraphQL SDL</text>
+  <text x="44" y="170" font-family="ui-monospace, monospace" font-size="12" fill="#e2e8f0">• Postman v2.0 / v2.1</text>
+  <text x="44" y="194" font-family="ui-monospace, monospace" font-size="12" fill="#e2e8f0">• Insomnia v4</text>
+  <text x="44" y="224" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">Depth≤32 · Endpoints≤2000</text>
+  <text x="44" y="242" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">Proto-pollution guarded</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="228" y1="162" x2="268" y2="162" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-d)"/>
+
+  <!-- Box 2: Local Lazy Index -->
+  <rect x="272" y="64" width="210" height="196" rx="10" fill="#1e293b" stroke="#14b8a6" stroke-width="1.8"/>
+  <rect x="272" y="64" width="210" height="32" rx="10" fill="#134e4a"/>
+  <text x="377" y="85" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#5eead4">2. Local Lazy Index (6 Tools)</text>
+  <text x="288" y="120" font-family="ui-monospace, monospace" font-size="11.5" fill="#f1f5f9">api_register_spec</text>
+  <text x="288" y="142" font-family="ui-monospace, monospace" font-size="11.5" fill="#f1f5f9">api_search_endpoints</text>
+  <text x="288" y="164" font-family="ui-monospace, monospace" font-size="11.5" fill="#f1f5f9">api_get_endpoint_schema</text>
+  <text x="288" y="186" font-family="ui-monospace, monospace" font-size="11.5" fill="#f1f5f9">api_diff_specs</text>
+  <text x="288" y="208" font-family="ui-monospace, monospace" font-size="11.5" fill="#f1f5f9">api_export_curl (redacted)</text>
+  <text x="288" y="230" font-family="ui-monospace, monospace" font-size="11.5" fill="#2dd4bf" font-weight="700">api_request</text>
+  <text x="288" y="248" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">Zero tool-bloat · maxSummaryBytes</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="482" y1="162" x2="522" y2="162" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arrow-g-d)"/>
+
+  <!-- Box 3: Security & Execution Gate -->
+  <rect x="526" y="64" width="218" height="196" rx="10" fill="#1e293b" stroke="#f59e0b" stroke-width="1.8"/>
+  <rect x="526" y="64" width="218" height="32" rx="10" fill="#78350f"/>
+  <text x="635" y="85" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#fde68a">3. Security &amp; Policy Gate</text>
+  <text x="542" y="122" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#f1f5f9">• DNS SSRF + Per-Hop Guard</text>
+  <text x="552" y="140" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">Strip auth on cross-origin redirect</text>
+  <text x="542" y="166" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#f1f5f9">• dsh-keyseam Injection</text>
+  <text x="552" y="184" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">Host-side ${credential:REF}</text>
+  <text x="542" y="210" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#f1f5f9">• Fail-Closed Write Gate</text>
+  <text x="552" y="228" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">readOnly:true → ctx.approval</text>
+  <text x="542" y="248" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">allowedDomains allowlist</text>
+
+  <!-- Arrow 3->4 -->
+  <line x1="744" y1="162" x2="784" y2="162" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow-d)"/>
+
+  <!-- Box 4: Target API & Output -->
+  <rect x="788" y="64" width="144" height="196" rx="10" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <rect x="788" y="64" width="144" height="32" rx="10" fill="#4c1d95"/>
+  <text x="860" y="85" text-anchor="middle" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#ddd6fe">4. Target &amp; Export</text>
+  <text x="804" y="132" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#f1f5f9">HTTP / GraphQL</text>
+  <text x="804" y="150" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">Allowed APIs only</text>
+  <line x1="804" y1="172" x2="916" y2="172" stroke="#334155" stroke-width="1"/>
+  <text x="804" y="198" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#f1f5f9">Redacted curl</text>
+  <text x="804" y="216" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">Zero plaintext</text>
+  <text x="804" y="232" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8">secret echo</text>
+
+  <text x="480" y="294" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" fill="#94a3b8">Cordis Row: perrylink-api-lab · Permissions: network:http-ssrf-guarded · credentials:secret-seam · approval:api-mutate</text>
+</svg>
