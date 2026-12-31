@@ -281,14 +281,24 @@ export class ApiLabEngine {
     }
 
     if (params.secretRef && activeSecretService && typeof activeSecretService.acquireLease === 'function') {
+      const leaseParams = {
+        refId: params.secretRef,
+        callerPluginId: 'dsh-api-lab',
+        targetHost: safeUrl.host,
+        purpose: `api-lab:${method}`,
+      }
       let acquired: SecretLeaseLike | string | undefined
       try {
-        acquired = await activeSecretService.acquireLease(params.secretRef)
+        acquired = await activeSecretService.acquireLease(leaseParams)
       } catch {
-        acquired = undefined
+        acquired = await activeSecretService.acquireLease(params.secretRef)
       }
       if (acquired === undefined) {
-        acquired = await activeSecretService.acquireLease({ ref: params.secretRef, purpose: 'dsh-api-lab' })
+        try {
+          acquired = await activeSecretService.acquireLease(params.secretRef)
+        } catch {
+          acquired = undefined
+        }
       }
       if (typeof acquired === 'string') {
         applySecretToHeaders(outboundHeaders, acquired)

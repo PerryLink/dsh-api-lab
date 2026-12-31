@@ -42,9 +42,17 @@ export interface SecretLeaseLike {
   dispose?: () => Promise<void> | void
 }
 
+export interface AcquireLeaseParams {
+  refId: string
+  callerPluginId: string
+  targetHost?: string
+  purpose: string
+  [key: string]: unknown
+}
+
 export interface PerrylinkSecretServiceLike {
   acquireLease(
-    ref: string | { ref: string; purpose?: string; [key: string]: unknown },
+    ref: AcquireLeaseParams | string,
     options?: Record<string, unknown>,
   ): Promise<SecretLeaseLike | string | undefined>
 }
