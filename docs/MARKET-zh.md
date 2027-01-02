@@ -64,3 +64,8 @@ dsh plugin --profile <profile> add dsh-api-lab
 | `readOnly` | `true` | 默认阻断写操作与 GraphQL `mutation`；设为 `false` 后仍须经 Fail-Closed 审批 |
 | `allowedDomains` | `[]` | 允许 `api_request` 访问的目标域名白名单 |
 | `maxSummaryBytes` | `8192` | 单次检索与 Schema 摘要输出的最大字节上限 |
+
+## 安全与隐私边界
+
+- **凭据不入上下文**：鉴权请求头统一经 `dsh-keyseam`（`perrylinkSecret`）在宿主侧注入；导入集合自动将敏感凭据转为 `${credential:REF}`，`api_export_curl` 自动脱敏 `Authorization`、`X-API-Key` 与 `Cookie`。
+- **SSRF 与写审批兜底**：`api_request` 逐跳执行 DNS 解析校验并在跨源重定向时剥离凭据头；默认 `readOnly: true` 阻断变更，设为 `false` 后所有写操作与 GraphQL `mutation` 仍强制经 Fail-Closed `ctx.approval`。

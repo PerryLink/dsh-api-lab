@@ -64,3 +64,8 @@ Try a read-only smoke test right away: ask your agent to load `./openapi.yaml` w
 | `readOnly` | `true` | Block mutating HTTP methods and GraphQL mutations by default |
 | `allowedDomains` | `[]` | Domain allowlist for `api_request` |
 | `maxSummaryBytes` | `8192` | Byte cap for endpoint search and schema summary outputs |
+
+## Security & Privacy Boundaries
+
+- **Credentials stay off-prompt**: Auth headers are injected host-side via `dsh-keyseam` (`perrylinkSecret`); collection imports convert secrets to `${credential:REF}`, and `api_export_curl` automatically redacts `Authorization`, `X-API-Key`, and `Cookie`.
+- **SSRF guard & Fail-Closed approval**: `api_request` validates DNS resolution per redirect hop and strips credentials on cross-origin redirects; `readOnly: true` blocks mutations by default, and setting `false` still enforces Fail-Closed `ctx.approval` on every mutating HTTP/GraphQL call.

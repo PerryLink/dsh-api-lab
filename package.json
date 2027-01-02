@@ -25,6 +25,8 @@
     "README.md",
     "README-*.md",
     "docs/*.md",
+    "!docs/README-vNext-draft.md",
+    "!docs/SCREENSHOT-STORYBOARD.md",
     "docs/assets/*.svg",
     "LICENSE"
   ],
@@ -82,6 +84,7 @@
   "packageManager": "pnpm@11.28.5",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "pnpm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "pnpm run build && node --test test/*.test.ts",
     "gate": "node scripts/gate.mjs",
